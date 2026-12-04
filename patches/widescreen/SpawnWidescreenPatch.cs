@@ -17,6 +17,7 @@ public static partial class WidescreenPatch
     const int LayoutPosY = 2;
     const int LayoutEntityId = 4;
     const int LayoutRoomIndex = 6;
+    const ushort LockCameraOnce = 0x100;
 
     const int SpawnSlackLeft = 0x40;
     const int SpawnSlackRight = 0x140;
@@ -24,6 +25,7 @@ public static partial class WidescreenPatch
     const int SpawnSlackUp = 0x120;
 
     static bool _dedupActive;
+    static readonly HashSet<uint> _deferredLocks = [];
     static int _dedupLo, _dedupHi;
 
     static int ScrollX(IMemory m) => (short)m.ReadU16(TilemapScrollXHi);
@@ -49,6 +51,40 @@ public static partial class WidescreenPatch
         c.A1 = obj;
         fn(c, m);
         c.Restore(snap);
+
+        if (InOriginalRange(m, obj) || !IsLockCameraOnce(m, entity)) return;
+        var destroy = StageFn(m, "DestroyEntity");
+        if (destroy == null) return;
+        CallEntity(c, m, destroy, entity);
+        _deferredLocks.Add(obj);
+    }
+
+    static bool InOriginalRange(IMemory m, uint obj)
+    {
+        int scroll = ScrollX(m);
+        int posX = (short)m.ReadU16(obj + LayoutPosX);
+        return posX >= Math.Max(0, scroll - SpawnSlackLeft) && posX <= scroll + SpawnSlackRight;
+    }
+
+    static bool IsLockCameraOnce(IMemory m, uint entity)
+    {
+        uint lockCamera = StageSym(m, "EntityLockCamera").Addr;
+        return lockCamera != 0 && m.ReadU32(entity + EntPfnUpdate) == lockCamera &&
+               (m.ReadU16(entity + EntParams) & LockCameraOnce) != 0;
+    }
+
+    static void SpawnDeferredLocks(CpuContext c, IMemory m)
+    {
+        if (_deferredLocks.Count == 0) return;
+        int scrollY = ScrollY(m);
+        foreach (uint obj in _deferredLocks.ToArray())
+        {
+            if (!InOriginalRange(m, obj)) continue;
+            int posY = (short)m.ReadU16(obj + LayoutPosY);
+            if (posY < Math.Max(0, scrollY - SpawnSlackDown) || posY > scrollY + SpawnSlackUp) continue;
+            _deferredLocks.Remove(obj);
+            SpawnFromLayout(c, m, obj, (short)m.ReadU16(obj + LayoutPosX));
+        }
     }
 
     public static void CreateEntityWhenInHorizontalRange(CpuContext c, IMemory m)
@@ -56,8 +92,12 @@ public static partial class WidescreenPatch
         uint obj = c.A0;
         int scroll = ScrollX(m);
 
-        short close = (short)(scroll - SpawnSlackLeft - Margin);
-        short far = (short)(scroll + SpawnSlackRight + Margin);
+        ushort entityId = m.ReadU16(obj + LayoutEntityId);
+        bool keepOriginal = entityId == 0x001A || entityId == 0x0040 || entityId == 0x0023;
+        int margin = keepOriginal ? 0 : Margin;
+
+        short close = (short)(scroll - SpawnSlackLeft - margin);
+        short far = (short)(scroll + SpawnSlackRight + margin);
         if (close < 0) close = 0;
 
         short posX = (short)m.ReadU16(obj + LayoutPosX);
@@ -81,6 +121,18 @@ public static partial class WidescreenPatch
         SpawnFromLayout(c, m, obj, (short)m.ReadU16(obj + LayoutPosX));
     }
 
+    public static bool CastleDoorOriginalView(CpuContext c, IMemory m)
+    {
+        if (OriginalAspect || !DisplayModeHooks.IsStage || StageMargin() <= 0 ||
+            !string.Equals(StageOverlay(m)?.Name, "no3", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        uint self = c.A0;
+        if (self == 0) return true;
+        int x = (short)m.ReadU16(self + PedPosXHi);
+        return x >= -Margin && x <= StageWidth + Margin;
+    }
+
     public static void UpdateRoomPosition(CpuContext c, IMemory m)
     {
         int deltaX = (int)m.ReadU32(ScrollDeltaX);
@@ -102,10 +154,13 @@ public static partial class WidescreenPatch
             else
                 CallStage(c, m, "CreateEntitiesBelow", (uint)(short)(scroll - 64));
         }
+
+        SpawnDeferredLocks(c, m);
     }
 
     public static void PostInitRoomEntities(CpuContext c, IMemory m)
     {
+        _deferredLocks.Clear();
         if (!Extended) return;
         if (!StageHas(m, "FindFirstEntityToTheLeft", "FindFirstEntityToTheRight", "CreateEntitiesToTheRight")) return;
 

@@ -82,6 +82,11 @@ public sealed class RoomFill
     [JsonIgnore] public uint HideEntityAddr;
     [JsonIgnore] public ushort[]? TileData;
     [JsonIgnore] public uint[]? RawData;
+    [JsonIgnore] public ushort RoomKindMask;
+    [JsonIgnore] public bool BackgroundLayer;
+    [JsonIgnore] public bool HasKind;
+    [JsonIgnore] public bool HasCastle;
+    [JsonIgnore] public bool CastleInverted;
 
     [JsonIgnore] public bool HasTiles => TileData != null || RawData != null;
 }
@@ -116,10 +121,16 @@ public static class RoomFills
     }
 
     static readonly List<RoomFill> _fills = [];
+    static readonly Dictionary<string, List<RoomFill>> _fillsByOverlay = new(StringComparer.OrdinalIgnoreCase);
+    static readonly List<RoomFill> _kindFills = [];
+    static readonly List<RoomFill> _activeFills = [];
+    static readonly List<RoomFill> _activeForegroundFills = [];
+    static readonly List<RoomFill> _activeBackgroundFills = [];
     static readonly Dictionary<string, Loaded> _cache = [];
     static readonly Dictionary<string, string> _files = [];
     static readonly Dictionary<string, (byte[] Rgba, int Width, int Height)> _raw = [];
     static bool _loaded;
+    static bool _overlayResolved;
     static uint _overlayKey;
     static string? _overlayName;
 
@@ -181,24 +192,20 @@ public static class RoomFills
         int right = (int)m.ReadU32(TilemapLeft + 8);
         int bottom = (int)m.ReadU32(TilemapLeft + 12);
 
-        bool candidate = false;
-        foreach (var fill in _fills)
-            if (InRoom(fill, left, top, right, bottom)) { candidate = true; break; }
-        if (!candidate) return;
-
         string? overlay = CurrentOverlay(m);
+        if (_activeForegroundFills.Count == 0) return;
         bool table = false;
         int order = (int)m.ReadU32(TilemapAddr + 0x18);
         int bx = (int)m.ReadU32(BackbufferX);
         int by = (int)m.ReadU32(BackbufferY);
 
-        foreach (var fill in _fills)
+        foreach (var fill in _activeForegroundFills)
         {
             if (!Matches(fill, m, overlay, left, top, right, bottom)) continue;
             if (fill.HideEntityAddr != 0 && EntityActive(fill.HideEntityAddr)) continue;
             if (Visible != null && !Visible(fill)) continue;
 
-            if (fill.HasTiles || !LayerMatches(fill, true) || string.IsNullOrWhiteSpace(fill.Image)) continue;
+            if (fill.HasTiles || string.IsNullOrWhiteSpace(fill.Image)) continue;
 
             var image = Resolve(fill);
             if (image == null) continue;
@@ -229,11 +236,11 @@ public static class RoomFills
         int bottom = (int)m.ReadU32(TilemapLeft + 12);
         string? overlay = CurrentOverlay(m);
 
-        foreach (var fill in _fills)
+        foreach (var fill in _activeFills)
         {
             if (!Matches(fill, m, overlay, left, top, right, bottom)) continue;
             if (Visible != null && !Visible(fill)) continue;
-            if (fill.HasTiles || !LayerMatches(fill, true) || string.IsNullOrWhiteSpace(fill.Image)) continue;
+            if (fill.HasTiles || string.IsNullOrWhiteSpace(fill.Image)) continue;
             if (Resolve(fill) is not { } image) continue;
             images.Add((image.Rgba, image.Width, image.Height, fill.TileX * Screen + fill.OffsetX - scrollX,
                 fill.TileY * Screen + fill.OffsetY - scrollY));
@@ -257,7 +264,7 @@ public static class RoomFills
         int screensY = (int)m.ReadU32(TilemapAddr + 0x24);
         string? overlay = CurrentOverlay(m);
 
-        foreach (var fill in _fills)
+        foreach (var fill in _activeFills)
         {
             if (fill.HasTiles || string.IsNullOrWhiteSpace(fill.Image)) continue;
             if (!Matches(fill, m, overlay, left, top, right, bottom)) continue;
@@ -285,16 +292,12 @@ public static class RoomFills
         int right = (int)m.ReadU32(TilemapLeft + 8);
         int bottom = (int)m.ReadU32(TilemapLeft + 12);
 
-        bool candidate = false;
-        foreach (var fill in _fills)
-            if (InRoom(fill, left, top, right, bottom)) { candidate = true; break; }
-        if (!candidate) return;
-
         string? overlay = CurrentOverlay(m);
+        var layerFills = e.Foreground ? _activeForegroundFills : _activeBackgroundFills;
+        if (layerFills.Count == 0) return;
 
-        foreach (var fill in _fills)
+        foreach (var fill in layerFills)
         {
-            if (!LayerMatches(fill, e.Foreground)) continue;
             if (!Matches(fill, m, overlay, left, top, right, bottom)) continue;
             if (fill.HideEntityAddr != 0 && EntityActive(fill.HideEntityAddr)) continue;
             if (Visible != null && !Visible(fill)) continue;
@@ -463,12 +466,6 @@ public static class RoomFills
         return m.ReadU16(e.Layout + (uint)(row * e.Columns + column) * 2) != 0;
     }
 
-    static bool LayerMatches(RoomFill fill, bool foreground)
-    {
-        string layer = fill.Layer?.Trim().ToLowerInvariant() ?? "foreground";
-        return foreground ? layer != "background" : layer == "background";
-    }
-
     static void AddPrim(IMemory m, uint ot, int index, uint prim, uint length)
     {
         if ((uint)index >= OtSize) return;
@@ -480,22 +477,15 @@ public static class RoomFills
 
     static bool Matches(RoomFill fill, IMemory m, string? overlay, int left, int top, int right, int bottom)
     {
-        if (string.IsNullOrWhiteSpace(fill.Kind))
-            return InRoom(fill, left, top, right, bottom) &&
-                   string.Equals(fill.Overlay, overlay, StringComparison.OrdinalIgnoreCase);
+        if (!fill.HasKind) return InRoom(fill, left, top, right, bottom);
 
         if (!fill.InOriginalAspect && WidescreenPatch.OriginalAspect) return false;
-        ushort kind = fill.Kind.Trim().ToLowerInvariant() switch
-        {
-            "loading" or "cd" => LoadingRoom,
-            "save" => SaveRoom,
-            _ => 0
-        };
+        ushort kind = fill.RoomKindMask;
         if (kind == 0 || (m.ReadU16(RoomKindFlags) & kind) == 0) return false;
-        if (string.IsNullOrWhiteSpace(fill.Castle)) return true;
+        if (!fill.HasCastle) return true;
 
         bool inverted = overlay is { Length: 4 } && overlay[0] is 'r' or 'R';
-        return string.Equals(fill.Castle.Trim(), "inverted", StringComparison.OrdinalIgnoreCase) == inverted;
+        return fill.CastleInverted == inverted;
     }
 
     static bool InRoom(RoomFill fill, int left, int top, int right, int bottom)
@@ -508,8 +498,9 @@ public static class RoomFills
     static string? CurrentOverlay(IMemory m)
     {
         uint key = m.ReadU32(OverlayHeader);
-        if (key == _overlayKey) return _overlayName;
+        if (_overlayResolved && key == _overlayKey) return _overlayName;
 
+        _overlayResolved = true;
         _overlayKey = key;
         _overlayName = null;
         var active = Dispatcher.ActiveNames;
@@ -520,7 +511,24 @@ public static class RoomFills
             _overlayName = overlay.Name;
             break;
         }
+
+        _activeFills.Clear();
+        _activeForegroundFills.Clear();
+        _activeBackgroundFills.Clear();
+        if (_overlayName != null && _fillsByOverlay.TryGetValue(_overlayName, out var overlayFills))
+            AddActive(overlayFills);
+        AddActive(_kindFills);
         return _overlayName;
+    }
+
+    static void AddActive(List<RoomFill> fills)
+    {
+        foreach (var fill in fills)
+        {
+            _activeFills.Add(fill);
+            if (fill.BackgroundLayer) _activeBackgroundFills.Add(fill);
+            else _activeForegroundFills.Add(fill);
+        }
     }
 
     static bool EntityActive(uint update)
@@ -606,6 +614,16 @@ public static class RoomFills
                 fill.TileData = ParseTiles(fill.Tiles);
                 fill.RawData = ParseRawTiles(fill.RawTiles);
                 if (!fill.HasTiles && fill.FadeArea == null && string.IsNullOrWhiteSpace(fill.Image)) continue;
+                fill.BackgroundLayer = string.Equals(fill.Layer?.Trim(), "background", StringComparison.OrdinalIgnoreCase);
+                fill.HasKind = !string.IsNullOrWhiteSpace(fill.Kind);
+                fill.RoomKindMask = fill.Kind?.Trim().ToLowerInvariant() switch
+                {
+                    "loading" or "cd" => LoadingRoom,
+                    "save" => SaveRoom,
+                    _ => 0
+                };
+                fill.HasCastle = !string.IsNullOrWhiteSpace(fill.Castle);
+                fill.CastleInverted = string.Equals(fill.Castle?.Trim(), "inverted", StringComparison.OrdinalIgnoreCase);
                 if (!string.IsNullOrWhiteSpace(fill.HideWhenEntity))
                 {
                     string text = fill.HideWhenEntity!.Trim();
@@ -613,6 +631,16 @@ public static class RoomFills
                     uint.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out fill.HideEntityAddr);
                 }
                 _fills.Add(fill);
+                if (fill.HasKind)
+                {
+                    _kindFills.Add(fill);
+                }
+                else if (!string.IsNullOrWhiteSpace(fill.Overlay))
+                {
+                    if (!_fillsByOverlay.TryGetValue(fill.Overlay, out var list))
+                        _fillsByOverlay[fill.Overlay] = list = [];
+                    list.Add(fill);
+                }
             }
         }
         catch (Exception ex)

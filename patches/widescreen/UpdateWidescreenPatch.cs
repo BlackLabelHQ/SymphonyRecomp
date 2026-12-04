@@ -66,10 +66,23 @@ public static partial class WidescreenPatch
         int left = OutsetLeft(-64), right = OutsetRight(320);
         int farLeft = OutsetLeft(-128), farRight = OutsetRight(384);
 
+        uint richterTriggerFn = StageSym(m, "EntityRichterFightTrigger").Addr;
+
+        uint cutsceneFn = StageOverlay(m)?.Name.Equals("top", StringComparison.OrdinalIgnoreCase) == true
+            ? StageSym(m, "EntityCutscene").Addr
+            : 0;
+
         for (int i = StageEntityStart; i < TotalEntityCount; i++)
         {
             uint e = PedAt(i);
             if (m.ReadU32(e + EntPfnUpdate) == 0) continue;
+
+            // stupid fix to prevent cutscene entities from activating while only in thewidescreen margin (avoids premature cutscenes in TOP).
+            if (cutsceneFn != 0 && m.ReadU32(e + EntPfnUpdate) == cutsceneFn)
+            {
+                int sx = (short)m.ReadU16(e + PedPosXHi);
+                if (sx < 0 || sx > StageWidth) continue;
+            }
 
             if (m.ReadU16(e + EntStep) != 0)
             {
@@ -144,10 +157,34 @@ public static partial class WidescreenPatch
                 }
             }
 
+            uint transitionFn = StageSym(m, "EntityCastleDoorTransition").Addr;
+            bool isTransition = transitionFn != 0 && m.ReadU32(e + EntPfnUpdate) == transitionFn;
+            short savedScroll = 0;
+            if (isTransition)
+            {
+                savedScroll = (short)m.ReadU16(TilemapScrollXHi);
+                int _off = Math.Max(16, Margin / 2);
+                m.WriteU16(TilemapScrollXHi, (ushort)(savedScroll - _off));
+            }
+
+            bool isRichterTrigger = richterTriggerFn != 0 && m.ReadU32(e + EntPfnUpdate) == richterTriggerFn;
+            ushort savedPlayerX = 0;
+            if (isRichterTrigger)
+            {
+                savedPlayerX = m.ReadU16(PedAt(0) + PedPosXHi);
+                m.WriteU16(PedAt(0) + PedPosXHi, (ushort)(savedPlayerX + Margin));
+            }
+
             m.WriteU32(CurrentEntity, e);
             CallEntity(c, m, null, e, m.ReadU32(e + EntPfnUpdate));
             m.WriteU16(e + EntHitParams, 0);
             m.WriteU8(e + EntHitFlags, 0);
+
+            if (isRichterTrigger)
+                m.WriteU16(PedAt(0) + PedPosXHi, savedPlayerX);
+
+            if (isTransition)
+                m.WriteU16(TilemapScrollXHi, (ushort)savedScroll);
         }
     }
 

@@ -194,6 +194,52 @@ public static partial class WidescreenPatch
         return d <= span * 2;
     }
 
+    const uint SpikeSwitchScreenPosXHi = 0x8009748A;
+    static uint _spikeSwitchCollisionEntity;
+    static int _spikeSwitchCollisionShift;
+
+    public static bool PreSpikeSwitchCollision(CpuContext c, IMemory m)
+    {
+        _spikeSwitchCollisionEntity = 0;
+        _spikeSwitchCollisionShift = 0;
+        if (OriginalAspect || !DisplayModeHooks.IsStage || StageMargin() <= 0 || c.A0 == 0)
+            return true;
+
+        string? stage = StageOverlay(m)?.Name.ToLowerInvariant();
+        if (stage is not ("cat" or "rcat"))
+            return true;
+
+        uint self = c.A0;
+
+        int selfX = (short)m.ReadU16(self + PedPosXHi);
+        int shift = selfX > 0x120 ? selfX - 0x120 : selfX < -0x20 ? selfX + 0x20 : 0;
+        if (shift == 0) return true;
+
+        uint playerX = PedAt(0) + PedPosXHi;
+        m.WriteU16(self + PedPosXHi, (ushort)(short)(selfX - shift));
+        m.WriteU16(playerX, (ushort)(short)((short)m.ReadU16(playerX) - shift));
+        m.WriteU16(SpikeSwitchScreenPosXHi,
+            (ushort)(short)((short)m.ReadU16(SpikeSwitchScreenPosXHi) - shift));
+        _spikeSwitchCollisionEntity = self;
+        _spikeSwitchCollisionShift = shift;
+        return true;
+    }
+
+    public static void PostSpikeSwitchCollision(CpuContext c, IMemory m)
+    {
+        int shift = _spikeSwitchCollisionShift;
+        uint self = _spikeSwitchCollisionEntity;
+        if (shift == 0 || self == 0) return;
+
+        uint playerX = PedAt(0) + PedPosXHi;
+        m.WriteU16(self + PedPosXHi, (ushort)(short)((short)m.ReadU16(self + PedPosXHi) + shift));
+        m.WriteU16(playerX, (ushort)(short)((short)m.ReadU16(playerX) + shift));
+        m.WriteU16(SpikeSwitchScreenPosXHi,
+            (ushort)(short)((short)m.ReadU16(SpikeSwitchScreenPosXHi) + shift));
+        _spikeSwitchCollisionEntity = 0;
+        _spikeSwitchCollisionShift = 0;
+    }
+
     public static void HitDetection(CpuContext c, IMemory m)
     {
         int viewLeft = OutsetLeft(-32), viewRight = OutsetRight(288);

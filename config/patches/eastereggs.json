@@ -1,0 +1,6 @@
+{
+  "patches": [
+    { "overlay": "dra", "function": "UpdateGame", "mode": "pre", "target": "Recompiled.SecretCredits.PreUpdateGame" },
+    { "overlay": "dra", "function": "UpdateGame", "mode": "post", "target": "Recompiled.SecretCredits.PostUpdateGame" }
+  ]
+}

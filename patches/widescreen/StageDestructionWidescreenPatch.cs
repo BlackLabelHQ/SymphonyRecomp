@@ -44,8 +44,9 @@ public static partial class WidescreenPatch
 
         if (_destruction == null)
         {
-            if (step == 4) BeginDestruction(m);
-            return;
+            if (step != 4) return;
+            BeginDestruction(m);
+            if (_destruction == null) return;
         }
 
         if (step == 7 || (entity == 0 && !_destructionMoving))
@@ -54,21 +55,13 @@ public static partial class WidescreenPatch
             return;
         }
 
-        bool ready = GpuPrims.TryGetCapture(_destructionImage, out var capture);
-        if (ready)
-        {
-            _destructionLeft = -capture.Margin;
-            _destructionWidth = capture.Width + capture.Margin * 2;
-            _destructionHeight = capture.Height;
-            GpuPrims.SetOrderingTable(m.ReadU32(CurrentBufferPtr) + OtOfs, OtSize);
-        }
+        GpuPrims.SetOrderingTable(m.ReadU32(CurrentBufferPtr) + OtOfs, OtSize);
 
         if (!_destructionMoving)
         {
             if (step == 6) StartDestructionMotion();
-            if (ready)
-                foreach (var tile in _destruction)
-                    DrawDestructionFlat(tile);
+            foreach (var tile in _destruction)
+                DrawDestructionFlat(tile);
             return;
         }
 
@@ -77,7 +70,6 @@ public static partial class WidescreenPatch
         {
             if (tile.Done) continue;
             active = true;
-            if (!ready) continue;
             if (tile.Delay > 0) DrawDestructionFlat(tile);
             else DrawDestructionProjected(tile);
         }
@@ -116,6 +108,9 @@ public static partial class WidescreenPatch
     {
         GpuPrims.SetOrderingTable(m.ReadU32(CurrentBufferPtr) + OtOfs, OtSize);
         _destructionTop = Zoomed ? StageViewTop : 0;
+        _destructionHeight = Zoomed ? StageViewHeight : StageHeight;
+        _destructionLeft = -Margin;
+        _destructionWidth = StageWidth + Margin * 2;
         _destructionImage = GpuPrims.Capture(DestructionCaptureOrder, DestructionOverlays(m));
         if (_destructionImage < 0) return;
 

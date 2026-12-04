@@ -46,6 +46,14 @@ public sealed class QualityOfLifePanel : IEmbeddedPanel
         /* Enhancements */
         Ui.Section(Localization.T("qol.enhancements"));
         Toggle(QualityOfLifeOptions.RestoreFairySong, "qol.fairy_song");
+
+        Ui.Section(Localization.T("qol.game_debug"));
+        Toggle(QualityOfLifeOptions.DebugHitboxes, "qol.debug_hitboxes");
+        Toggle(QualityOfLifeOptions.DebugPrint, "qol.debug_print");
+        Toggle(QualityOfLifeOptions.DebugStageSelect, "qol.debug_stage_select");
+
+        Ui.Section(Localization.T("qol.extra"));
+        Toggle(QualityOfLifeOptions.EasterEggs, "qol.easter_eggs");
     }
 
     static void Toggle(Option<bool> option, string key)

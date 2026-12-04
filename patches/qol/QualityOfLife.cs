@@ -20,11 +20,15 @@ public static class QualityOfLifeOptions
     public static readonly Option<bool> SkipPrologue = Options.Bool("qol.skip_prologue");
 
     public static readonly Option<bool> RestoreFairySong = Options.Bool("qol.fairy_song");
+    public static readonly Option<bool> DebugHitboxes = Options.Bool("qol.debug_hitboxes");
+    public static readonly Option<bool> DebugPrint = Options.Bool("qol.debug_print");
+    public static readonly Option<bool> DebugStageSelect = Options.Bool("qol.debug_stage_select");
+    public static readonly Option<bool> EasterEggs = Options.Bool("qol.easter_eggs", true);
 
     public static IEnumerable<Option<bool>> All =>
     [
         ColorBlind, RemoveFlashing, BugFixes, ClearFile, AntiFreeze, InfiniteWingSmash, UseEasySpellInput,
-        IncreaseInvincibilityFrames, SkipPrologue, RestoreFairySong
+        IncreaseInvincibilityFrames, SkipPrologue, RestoreFairySong, DebugHitboxes, DebugPrint, DebugStageSelect, EasterEggs
     ];
 }
 
@@ -42,6 +46,10 @@ internal class QualityOfLife
 
     /* Enhancements */
     public static bool RestoreFairySong;
+    public static bool DebugHitboxes;
+    public static bool DebugPrint;
+    public static bool DebugStageSelect;
+    public static bool EasterEggs;
 
     public static void Load()
     {
@@ -58,9 +66,22 @@ internal class QualityOfLife
 
         /* Enhancements */
         RestoreFairySong = QualityOfLifeOptions.RestoreFairySong;
+        DebugHitboxes = QualityOfLifeOptions.DebugHitboxes;
+        DebugPrint = QualityOfLifeOptions.DebugPrint || QualityOfLifeOptions.DebugStageSelect;
+        DebugStageSelect = QualityOfLifeOptions.DebugStageSelect;
+        EasterEggs = QualityOfLifeOptions.EasterEggs;
     }
 
     //note to eldrich from flaffy, later if possible try using the Pallete class, it has some helper functions to easy this out!
+    public static void DebugStageSelectPost(CpuContext c, IMemory m)
+    {
+        if (!QualityOfLife.DebugStageSelect) return;
+        m.WriteU32(0x8003C734, 4);
+        m.WriteU32(0x80073060, 0);
+        m.WriteU32(0x8006C39C, 0);
+        m.WriteU32(0x8006C3A0, 0);
+    }
+
     public static void Apply(CpuContext c, IMemory m)
     {
         // Colorblind Fixes
@@ -115,7 +136,20 @@ internal class QualityOfLife
         {
             m.WriteU8(0x80137ffc, 0x00);
         }
-    }
+   
+        if (QualityOfLife.DebugHitboxes)
+        {
+            m.WriteU16(0x800BD1C0, 1);
+            m.WriteU16(0x801362B0, 1);
+        }
+        if (QualityOfLife.DebugPrint)
+        {
+            var snap = c.Snapshot();
+            c.A0 = 0xFFFFFFFFu;
+            SoTN_main.FntFlush(c, m);
+            c.Restore(snap);
+        }
+ }
 
     public static void EasySpellInput(CpuContext c, IMemory m)
     {

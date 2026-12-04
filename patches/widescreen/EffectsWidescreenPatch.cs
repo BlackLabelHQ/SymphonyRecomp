@@ -23,6 +23,7 @@ public static partial class WidescreenPatch
         Event.AddListener<TilemapRenderedEvent>(TrackSpyglass);
         Event.AddListener<TilemapRenderedEvent>(ExtendStageBackgrounds);
         Event.AddListener<TilemapRenderedEvent>(ExtendStageDestruction);
+        Event.AddListener<TilemapRenderedEvent>(ExtendStageTransition);
         Event.AddListener<TilemapRenderedEvent>(FixCornerText);
     }
 
@@ -48,14 +49,50 @@ public static partial class WidescreenPatch
             e.X[1] = Math.Max(e.X[1], e.DrawLeft + FlashW + margin);
     }
 
+    public static void PostSpikeRoomDarkness(CpuContext c, IMemory m)
+    {
+        if (OriginalAspect || !DisplayModeHooks.IsStage || StageMargin() <= 0) return;
+
+        string? stage = StageOverlay(m)?.Name.ToLowerInvariant();
+        if (stage is not ("cat" or "rcat")) return;
+
+        uint darkness = StageSym(m, $"EntitySpikeRoomDarkness").Addr;
+        if (darkness == 0) return;
+
+        int margin = StageMargin();
+
+        short l = (short)-margin;
+        short r = (short)(FlashW + margin);
+
+        for (int i = StageEntityStart; i < TotalEntityCount; i++)
+        {
+            uint entity = PedAt(i);
+            if (m.ReadU32(entity + EntPfnUpdate) != darkness) continue;
+
+            uint primA = m.ReadU32(entity + 0x7C);
+            if (primA == 0) return;
+
+            m.WriteU16(primA + 0x08, (ushort)l);
+            m.WriteU16(primA + 0x20, (ushort)l);
+            m.WriteU16(primA + 0x14, (ushort)r);
+            m.WriteU16(primA + 0x2c, (ushort)r);
+            return;
+        }
+    }
+
     static void TrackSpyglass(TilemapRenderedEvent e)
     {
         _spyglass = false;
         if (OriginalAspect || !DisplayModeHooks.IsStage) return;
+
         var m = e.Memory;
+
         if (!string.Equals(StageOverlay(m)?.Name, "no1", StringComparison.OrdinalIgnoreCase)) return;
+        
         uint fn = StageSym(m, "func_us_801BA290").Addr;
+
         if (fn == 0) return;
+
         for (int i = StageEntityStart; i < TotalEntityCount; i++)
         {
             uint entity = PedAt(i);

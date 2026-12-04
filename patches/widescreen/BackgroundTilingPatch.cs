@@ -21,7 +21,7 @@ public static partial class WidescreenPatch
 
     static bool MirrorBackground(IMemory m, uint addr)
     {
-        if (OriginalAspect) return false;
+        if (OriginalAspect || StageMargin() <= 0) return false;
         uint kind = m.ReadU32(addr + 0x2C);
         if (kind is >= 1 and <= 7) return false;
         return StageOverlay(m) is { } overlay && MirroredBackgrounds.Contains(overlay.Name);

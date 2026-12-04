@@ -31,6 +31,7 @@ QualityOfLifeMenu.Register();
 TrackerMenu.Register();
 RandoMenu.Register();
 AutoUpdater.Configure("BlackLabelHQ/SymphonyRecomp");
+RecompOne.Runtime.Hub.ModHub.ExternalUrl = "https://thunderstore.io/c/castlevania-symphony-of-the-night-recompiled/";
 HelpMenu.Register();
 
 var title = AutoUpdater.CurrentTag is { } tag ? $"SymphonyRecomp {tag}" : "SymphonyRecomp"; //get version too

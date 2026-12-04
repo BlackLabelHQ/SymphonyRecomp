@@ -363,6 +363,7 @@ public static partial class WidescreenPatch
 
         uint pool = ExtSprite16Base + (buf == Buf(1) ? ExtSprite16Stride : 0u);
         BeginMirror(buf);
+        DrawSpikeRoomExtraLeftTiles(c, m, StageMargin());
 
         bool bgMargins = StageOverlay(m)?.Name.ToLowerInvariant() is not ("wrp" or "rwrp");
         for (int i = 0; i < n; i++)
@@ -375,6 +376,8 @@ public static partial class WidescreenPatch
         m.WriteU32(GpuUsageAddr + 0x14, sp16);
         m.WriteU32(GpuUsageAddr + 0x00, dm);
 
+        //AdjustCavernFog(c, m);
+
         Event.Dispatch(new TilemapRenderedEvent
         {
             Context = c,
@@ -383,6 +386,179 @@ public static partial class WidescreenPatch
             ScrollY = S16(m, TmScrollYHi),
             LayersVisible = n > 0,
         });
+    }
+
+
+    static uint _spikeExtraPrimIndex;
+
+    static void EnsureSpikeExtraPrims(CpuContext c, IMemory m)
+    {
+        if (_spikeExtraPrimIndex != 0) return;
+        var snap = c.Snapshot();
+        c.A0 = 4;
+        c.A1 = 16;
+        SoTN_dra.AllocPrimitives(c, m);
+        _spikeExtraPrimIndex = c.V0;
+        c.Restore(snap);
+    }
+
+    static void DrawSpikeRoomExtraLeftTiles(CpuContext c, IMemory m, int margin)
+    {
+        if (OriginalAspect || !DisplayModeHooks.IsStage) return;
+        if (margin <= 0) return;
+
+        string? stage = StageOverlay(m)?.Name.ToLowerInvariant();
+        if (stage is not ("cat" or "rcat")) return;
+
+        var darkFn = StageSym(m, "EntitySpikeRoomDarkness");
+        if (darkFn.Addr != 0)
+        {
+            for (int i = StageEntityStart; i < TotalEntityCount; i++)
+                if (m.ReadU32(PedAt(i) + EntPfnUpdate) == darkFn.Addr) return;
+        }
+
+        var tiledFn = StageSym(m, "func_us_801B87E8");
+        if (tiledFn.Addr == 0) tiledFn = StageSym(m, "func_us_801B87E8_from_cat");
+        bool hasTiled = false;
+        if (tiledFn.Addr != 0)
+        {
+            for (int i = StageEntityStart; i < TotalEntityCount; i++)
+                if (m.ReadU32(PedAt(i) + EntPfnUpdate) == tiledFn.Addr) { hasTiled = true; break; }
+        }
+        if (!hasTiled) return;
+
+        EnsureSpikeExtraPrims(c, m);
+        if (_spikeExtraPrimIndex == 0 || _spikeExtraPrimIndex == 0xFFFFFFFFu) return;
+
+        int scrollX = S16(m, TilemapScrollXHi);
+        int baseX = -scrollX;
+        while (baseX < -62) baseX += 62;
+
+        int extraCols = (margin + 61) / 62 + 1;
+        if (extraCols < 2) extraCols = 2;
+        if (extraCols > 8) extraCols = 8;
+
+        uint prim = PrimBufAddr + _spikeExtraPrimIndex * PrimStride;
+        for (int idx = 0; idx < 16 && prim != 0; idx++)
+        {
+            int k = idx / 2;
+            int row = idx % 2;
+
+            if (k < extraCols)
+            {
+                int x = baseX - 62 * k;
+                int y = row == 0 ? 0x1C : 0x7B;
+
+                m.WriteU16(prim + 0x08, (ushort)x);
+                m.WriteU16(prim + 0x0A, (ushort)y);
+                m.WriteU16(prim + 0x14, (ushort)(x + 0x3E));
+                m.WriteU16(prim + 0x16, (ushort)y);
+                m.WriteU16(prim + 0x20, (ushort)x);
+                m.WriteU16(prim + 0x22, (ushort)(y + 0x5F));
+                m.WriteU16(prim + 0x2C, (ushort)(x + 0x3E));
+                m.WriteU16(prim + 0x2E, (ushort)(y + 0x5F));
+
+                m.WriteU8(prim + 0x0C, 0x01);
+                m.WriteU8(prim + 0x0D, 0x81);
+                m.WriteU8(prim + 0x18, 0x3F);
+                m.WriteU8(prim + 0x19, 0x81);
+                m.WriteU8(prim + 0x24, 0x01);
+                m.WriteU8(prim + 0x25, 0xDE);
+                m.WriteU8(prim + 0x30, 0x3F);
+                m.WriteU8(prim + 0x31, 0xDE);
+
+                m.WriteU16(prim + 0x0E, 0x8F);
+                m.WriteU16(prim + 0x1A, 0x0F);
+                m.WriteU16(prim + 0x26, 0x20);
+                m.WriteU16(prim + 0x32, 0x0002);
+            }
+            else
+            {
+                m.WriteU16(prim + 0x32, 0x0008);
+            }
+
+            prim = m.ReadU32(prim);
+        }
+    }
+
+    public static void PostCavernFog(CpuContext c, IMemory m)
+    {
+        if (OriginalAspect || !DisplayModeHooks.IsStage) return;
+
+        int margin = StageMargin();
+        if (margin <= 0) return;
+
+        uint fn = StageSym(m, "func_us_801C4228").Addr;
+        if (fn == 0) return;
+
+        for (int i = StageEntityStart; i < TotalEntityCount; i++)
+        {
+            uint e = PedAt(i);
+            if (m.ReadU32(e + EntPfnUpdate) != fn) continue;
+
+            uint p1 = m.ReadU32(e + 0x7C);
+            uint p2 = p1 != 0 ? m.ReadU32(p1) : 0;
+            uint p3 = p2 != 0 ? m.ReadU32(p2) : 0;
+            uint p4 = p3 != 0 ? m.ReadU32(p3) : 0;
+            if (p4 == 0) return;
+
+            int scrollX = S16(m, TilemapScrollXHi);
+            int scrollY = S16(m, TmScrollYHi);
+            int right = 0x110 + margin;
+
+            int x = scrollX > 0x90 ? S16(m, PlayerPosXHi) + 0x10 : 0x120 - scrollX;
+            int y0 = 0x550 - scrollY;
+            int y1 = y0 + 0x80;
+            if (y1 <= 0 || x >= right) return;
+
+            SetFogQuad(m, p1, x, x + 0x30, y0, y1);
+            m.WriteU8(p1 + 0x04, 0); m.WriteU8(p1 + 0x05, 0); m.WriteU8(p1 + 0x06, 0);
+            m.WriteU8(p1 + 0x1C, 0); m.WriteU8(p1 + 0x1D, 0); m.WriteU8(p1 + 0x1E, 0);
+            m.WriteU8(p1 + 0x10, 0xFF); m.WriteU8(p1 + 0x11, 0xFF); m.WriteU8(p1 + 0x12, 0xFF);
+            m.WriteU8(p1 + 0x28, 0xFF); m.WriteU8(p1 + 0x29, 0xFF); m.WriteU8(p1 + 0x2A, 0xFF);
+            m.WriteU16(p1 + 0x32, 0x40 | 0x10 | 0x04 | 0x02 | 0x01);
+
+            SetFogQuad(m, p2, x + 1, x + 3, y0, y1);
+            m.WriteU8(p2 + 0x04, 7); m.WriteU8(p2 + 0x05, 7); m.WriteU8(p2 + 0x06, 0);
+            m.WriteU8(p2 + 0x1C, 7); m.WriteU8(p2 + 0x1D, 7); m.WriteU8(p2 + 0x1E, 0);
+            m.WriteU8(p2 + 0x10, 8); m.WriteU8(p2 + 0x11, 8); m.WriteU8(p2 + 0x12, 0);
+            m.WriteU8(p2 + 0x28, 8); m.WriteU8(p2 + 0x29, 8); m.WriteU8(p2 + 0x2A, 0);
+            m.WriteU16(p2 + 0x26, 0xC1);
+            m.WriteU16(p2 + 0x32, 0x20 | 0x10 | 0x04 | 0x02 | 0x01);
+
+            x += 3;
+            SetFogQuad(m, p3, x, x + 0x2D, y0, y1);
+            foreach (uint o in new uint[] { 0x04, 0x10, 0x1C, 0x28 })
+            {
+                m.WriteU8(p3 + o, 0x10); m.WriteU8(p3 + o + 1, 0x10); m.WriteU8(p3 + o + 2, 0);
+            }
+            m.WriteU16(p3 + 0x26, 0xC1);
+            m.WriteU16(p3 + 0x32, 0x20 | 0x10 | 0x04 | 0x02 | 0x01);
+
+            x += 0x2D;
+            if (x < right)
+            {
+                SetFogQuad(m, p4, x, right, y0, y1);
+                m.WriteU16(p4 + 0x32, 0x02);
+            }
+            else
+            {
+                m.WriteU16(p4 + 0x32, 0x08);
+            }
+            return;
+        }
+    }
+
+    static void SetFogQuad(IMemory m, uint p, int x0, int x1, int y0, int y1)
+    {
+        m.WriteU16(p + 0x08, (ushort)x0);
+        m.WriteU16(p + 0x20, (ushort)x0);
+        m.WriteU16(p + 0x14, (ushort)x1);
+        m.WriteU16(p + 0x2C, (ushort)x1);
+        m.WriteU16(p + 0x0A, (ushort)y0);
+        m.WriteU16(p + 0x16, (ushort)y0);
+        m.WriteU16(p + 0x22, (ushort)y1);
+        m.WriteU16(p + 0x2E, (ushort)y1);
     }
 
     static bool ReadLayer(IMemory m, uint addr, out Layer L)

@@ -50,6 +50,8 @@ public static class RoomExtension
     static (uint Overlay, int Left, int Top, int Right, int Bottom) _room;
     static uint _color;
     static bool _colorReady;
+    static long _colorRetryAt;
+    static int _colorRetryDelay = 30;
     static readonly Dictionary<uint, int> _solid = [];
     static readonly Dictionary<(uint Color, int Side, int Width), int> _fades = [];
 
@@ -85,15 +87,6 @@ public static class RoomExtension
         var m = e.Memory;
         if (m == null || m.ReadU32(TilemapAddr) == 0 || m.ReadU32(TilemapAddr + 0x20) == 0) return;
 
-        var room = (m.ReadU32(OverlayHeader), (int)m.ReadU32(TilemapLeft), (int)m.ReadU32(TilemapLeft + 4),
-            (int)m.ReadU32(TilemapLeft + 8), (int)m.ReadU32(TilemapLeft + 12));
-        if (room != _room || !_colorReady)
-        {
-            _room = room;
-            _colorReady = Dominant(m, out _color);
-            if (!_colorReady) return;
-        }
-
         int bx = (int)m.ReadU32(BackbufferX), by = (int)m.ReadU32(BackbufferY);
         int roomW = (int)m.ReadU32(TilemapAddr + 0x20) * 256, roomH = (int)m.ReadU32(TilemapAddr + 0x24) * 256;
         int x0 = -e.ScrollX, x1 = roomW - e.ScrollX, y0 = -e.ScrollY, y1 = roomH - e.ScrollY;
@@ -101,6 +94,25 @@ public static class RoomExtension
 
         bool gapLeft = x0 > left, gapRight = x1 < right, gapTop = y0 > ViewTop, gapBottom = y1 < ViewBottom;
         if (!gapLeft && !gapRight && !gapTop && !gapBottom) return;
+
+        var room = (m.ReadU32(OverlayHeader), (int)m.ReadU32(TilemapLeft), (int)m.ReadU32(TilemapLeft + 4),
+            (int)m.ReadU32(TilemapLeft + 8), (int)m.ReadU32(TilemapLeft + 12));
+        if (room != _room)
+        {
+            _room = room;
+            _colorReady = false;
+            _colorRetryAt = 0;
+            _colorRetryDelay = 30;
+        }
+
+        var frame = RecompOne.Runtime.Host.FrameClock.Count;
+        if (!_colorReady && frame >= _colorRetryAt)
+        {
+            _colorReady = Dominant(m, out _color);
+            _colorRetryAt = frame + _colorRetryDelay;
+            _colorRetryDelay = Math.Min(_colorRetryDelay * 2, 300);
+        }
+        if (!_colorReady) return;
 
         GpuPrims.SetOrderingTable(m.ReadU32(CurrentBufferPtr) + OtOfs, OtSize);
         int solid = Solid(_color);

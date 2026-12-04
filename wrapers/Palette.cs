@@ -31,7 +31,7 @@ public static class Palette
         var backend = GpuHle.Backend;
         if (GpuHle.Active && backend is { Ready: true })
         {
-            backend.ReadVram(x, y, Colors, 1, colors);
+            RecompOne.Runtime.Host.GpuJobs.Run(() => backend.ReadVram(x, y, Colors, 1, colors));
             return colors;
         }
 
@@ -168,7 +168,7 @@ public static class Palette
 
         var colors = new ushort[BlockColors];
         var backend = GpuHle.Backend;
-        if (GpuHle.Active && backend is { Ready: true }) backend.ReadVram(x, y, BlockWidth, BlockHeight, colors);
+        if (GpuHle.Active && backend is { Ready: true }) RecompOne.Runtime.Host.GpuJobs.Run(() => backend.ReadVram(x, y, BlockWidth, BlockHeight, colors));
         else
         {
             var gpu = RecompOne.Runtime.Runtime.Gpu;
