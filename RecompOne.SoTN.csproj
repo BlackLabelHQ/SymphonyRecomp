@@ -25,6 +25,7 @@
     <EmbeddedResource Include="assets/extension/*.png" />
     <EmbeddedResource Include="assets/eastereggs/*.png" />
     <EmbeddedResource Include="assets/extension/room_fills.json" />
+    <EmbeddedResource Include="assets/translation/translation_bindings.json" />
     <EmbeddedResource Include="assets/icon/*.ico" />
     <EmbeddedResource Include="assets/languages.json" />
   </ItemGroup>
