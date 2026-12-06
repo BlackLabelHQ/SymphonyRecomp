@@ -769,37 +769,44 @@
     "qol.game_debug": {
       "en": "Game Debug",
       "pt-BR": "Debug do Jogo",
-      "es-419": "Depuración del Juego"
+      "es-419": "Depuración del Juego",
+      "fr-fr": "Debug du jeu"
     },
     "qol.debug_hitboxes": {
       "en": "Debug Hitboxes",
       "pt-BR": "Visualizar hitboxes",
-      "es-419": "Ver hitboxes"
+      "es-419": "Ver hitboxes",
+      "fr-fr": "Visualisation des hitboxes"
     },
     "qol.debug_hitboxes.hint": {
       "en": "Debug Hitboxes",
       "pt-BR": "Visualizar hitboxes",
-      "es-419": "Ver hitboxes"
+      "es-419": "Ver hitboxes",
+      "fr-fr": "Affiche les hitboxes"
     },
     "qol.debug_print": {
       "en": "Debug Print",
       "pt-BR": "Print de debug",
-      "es-419": "Impresión de debug"
+      "es-419": "Impresión de debug",
+      "fr-fr": "Impression du debug"
     },
     "qol.debug_print.hint": {
       "en": "Debug Print",
       "pt-BR": "Print de debug",
-      "es-419": "Impresión de debug"
+      "es-419": "Impresión de debug",
+      "fr-fr": "Impression du debug"
     },
     "qol.debug_stage_select": {
       "en": "Debug Stage Select",
       "pt-BR": "Seletor de stage (debug)",
-      "es-419": "Selector de stage (debug)"
+      "es-419": "Selector de stage (debug)",
+      "fr-fr": "Selection de stage (debug"
     },
     "qol.debug_stage_select.hint": {
       "en": "Debug Stage Select",
       "pt-BR": "Seletor de stage (debug)",
-      "es-419": "Selector de stage (debug)"
+      "es-419": "Selector de stage (debug)",
+      "fr-fr": "Selection de stage (debug)"
     },
     "qol.extra": {
       "en": "Extra",
