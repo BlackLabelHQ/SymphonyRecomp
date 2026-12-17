@@ -74,12 +74,9 @@ Again, BlackLabelHQ and by extension SymphonyRecomp is proudly made entirely wit
 
 - ALL AI based PRs(such as ones containing claude as a contributor or clear AI code) will be rejected innately, however this is your warning that you will be permanently banned from BlackLabelHQ's repos if you do it anyway.
 
-## Another warning to AI Bros
+## Forking
 
-SymphonyRecomp is **NOT** an fully open source project (as you can see by lack of an open source license) we wont gatekeep the community from forking our work but be aware that we do not allow **DERIVATIVE WORK MADE WITH AI** we will not support or help in any way or form, i know this may sound like an extremist view but we do not want something that we invested time and effort to become an AI Bro paradise
-
-Legitimate human made forks and mods are fine.
-
+If you want to fork this project be aware that this is not a fully open source project (by the lack of a open source license) but we dont want to "gatekeep" the community from forking our work, if you make any derivative work from our project please state clearly that it is not affiliated or endorsed by BlackLabelHQ, specially if it is an AI made project, we wont support or help in any way or form.
 
 # Todo:
 
